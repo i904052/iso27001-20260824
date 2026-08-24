@@ -1,0 +1,5 @@
+.DS_Store
+.firebase/
+*.pdf
+.venv/
+__pycache__/

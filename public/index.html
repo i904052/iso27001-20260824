@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ISO 27001 LA 刷題</title>
+<style>
+:root{--blue:#1F4E79;--bg:#f5f7fa;--ok:#2e7d32;--bad:#c62828;}
+*{box-sizing:border-box;margin:0;padding:0;font-family:"Microsoft JhengHei","PingFang TC",sans-serif;}
+body{background:var(--bg);color:#222;padding:16px;max-width:860px;margin:0 auto;}
+h1{color:var(--blue);font-size:1.3rem;margin-bottom:12px;}
+.card{background:#fff;border-radius:10px;padding:20px;box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:14px;}
+button{cursor:pointer;border:none;border-radius:8px;padding:10px 16px;font-size:.95rem;}
+.primary{background:var(--blue);color:#fff;}
+.ghost{background:#e8eef5;color:var(--blue);}
+select,input[type=file]{padding:8px;border-radius:8px;border:1px solid #ccc;width:100%;margin:6px 0;}
+.opt{display:block;width:100%;text-align:left;background:#f0f3f7;margin:6px 0;padding:12px;border-radius:8px;white-space:pre-wrap;line-height:1.5;}
+.opt:hover{background:#e2e9f2;}
+.opt.sel{outline:2px solid var(--blue);}
+.opt.correct{background:#e6f4e6;outline:2px solid var(--ok);}
+.opt.wrong{background:#fdecea;outline:2px solid var(--bad);}
+.qtext{white-space:pre-wrap;line-height:1.65;margin-bottom:14px;}
+.tag{display:inline-block;background:#e8eef5;color:var(--blue);border-radius:6px;padding:2px 8px;font-size:.78rem;margin-right:6px;}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;}
+.progress{height:8px;background:#dde4ec;border-radius:4px;overflow:hidden;margin:10px 0;}
+.progress>div{height:100%;background:var(--blue);transition:width .3s;}
+.stat{font-size:.85rem;color:#555;}
+.hidden{display:none;}
+.explain{background:#f6f8e8;border-left:4px solid #b7a428;padding:12px;border-radius:6px;margin-top:12px;white-space:pre-wrap;line-height:1.6;font-size:.9rem;}
+.badge-ok{color:var(--ok);font-weight:bold;}
+.badge-bad{color:var(--bad);font-weight:bold;}
+</style>
+</head>
+<body>
+<h1>ISO/IEC 27001 Lead Auditor 刷題系統</h1>
+
+<div id="setup" class="card">
+  <p style="margin-bottom:8px;">載入題庫檔（questions.json，由本機解析腳本產生）：</p>
+  <input type="file" id="fileInput" accept=".json">
+  <p class="stat" id="loadStatus">尚未載入。若同目錄有 questions.json 會自動載入。</p>
+  <div id="modePanel" class="hidden">
+    <hr style="margin:14px 0;border:none;border-top:1px solid #eee;">
+    <p>選擇主題（依分類索引）：</p>
+    <select id="catSel"><option value="__all__">全部主題</option></select>
+    <label style="font-size:.9rem;"><input type="checkbox" id="wrongOnly"> 只刷錯題本</label>
+    <div class="bar" style="margin-top:10px;">
+      <button class="primary" onclick="startQuiz()">開始刷題</button>
+      <button class="ghost" onclick="resetProgress()">清除進度與錯題本</button>
+    </div>
+    <p class="stat" id="poolInfo"></p>
+  </div>
+</div>
+
+<div id="quiz" class="card hidden">
+  <div class="bar">
+    <span class="tag" id="qNum"></span><span class="tag" id="qCat"></span>
+    <span class="stat" id="score" style="margin-left:auto;"></span>
+  </div>
+  <div class="progress"><div id="pbar" style="width:0%"></div></div>
+  <div class="qtext" id="qText"></div>
+  <div id="opts"></div>
+  <div id="feedback" class="hidden">
+    <p id="verdict" style="margin-top:10px;"></p>
+    <div class="explain hidden" id="explain"></div>
+    <div class="bar" style="margin-top:12px;">
+      <button class="primary" onclick="nextQ()">下一題</button>
+      <button class="ghost" onclick="quitQuiz()">結束本輪</button>
+    </div>
+  </div>
+  <div id="multiSubmit" class="hidden bar" style="margin-top:10px;">
+    <button class="primary" onclick="submitMulti()">送出答案</button>
+  </div>
+</div>
+
+<div id="done" class="card hidden">
+  <h1>本輪結束</h1>
+  <p id="finalScore" style="margin:10px 0;"></p>
+  <p class="stat" id="wrongList"></p>
+  <div class="bar" style="margin-top:12px;">
+    <button class="primary" onclick="backToSetup()">回主題選擇</button>
+  </div>
+</div>
+
+<script>
+const META = {"1": {"c": "不符合報告與分級", "a": "C"}, "2": {"c": "不符合報告與分級", "a": "A"}, "3": {"c": "綜合情境判斷", "a": "?"}, "4": {"c": "Annex A 控制措施", "a": "B"}, "5": {"c": "不符合報告與分級", "a": "B"}, "6": {"c": "稽核規劃與方案(19011)", "a": "B"}, "7": {"c": "驗證流程(17021/兩階段/監督)", "a": "C"}, "8": {"c": "綜合情境判斷", "a": "A"}, "9": {"c": "綜合情境判斷", "a": "C"}, "10": {"c": "ISMS基本觀念與名詞", "a": "B"}, "11": {"c": "條款9 內部稽核與管理審查", "a": "B"}, "12": {"c": "條款9 內部稽核與管理審查", "a": "DFG"}, "13": {"c": "條款6 風險評鑑與處理", "a": "A"}, "14": {"c": "條款6 風險評鑑與處理", "a": "BEF"}, "15": {"c": "Annex A 控制措施", "a": "B"}, "16": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "17": {"c": "條款10 改進與矯正措施", "a": "B"}, "18": {"c": "綜合情境判斷", "a": "?"}, "19": {"c": "綜合情境判斷", "a": "C"}, "20": {"c": "不符合報告與分級", "a": "C"}, "21": {"c": "稽核規劃與方案(19011)", "a": "C"}, "22": {"c": "綜合情境判斷", "a": "B"}, "23": {"c": "條款7 支援(文件/能力/認知)", "a": "B"}, "24": {"c": "條款5 領導與政策", "a": "B"}, "25": {"c": "綜合情境判斷", "a": "BF"}, "26": {"c": "條款9 內部稽核與管理審查", "a": "D"}, "27": {"c": "Annex A 控制措施", "a": "C"}, "28": {"c": "條款8 營運控制", "a": "B"}, "29": {"c": "Annex A 控制措施", "a": "C"}, "30": {"c": "ISMS基本觀念與名詞", "a": "B"}, "31": {"c": "稽核執行(證據/訪談/會議)", "a": "CDG"}, "32": {"c": "綜合情境判斷", "a": "C"}, "33": {"c": "綜合情境判斷", "a": "A"}, "34": {"c": "綜合情境判斷", "a": "C"}, "35": {"c": "條款10 改進與矯正措施", "a": "B"}, "36": {"c": "不符合報告與分級", "a": "C"}, "37": {"c": "稽核規劃與方案(19011)", "a": "A"}, "38": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "39": {"c": "稽核規劃與方案(19011)", "a": "A"}, "40": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "41": {"c": "不符合報告與分級", "a": "B"}, "42": {"c": "Annex A 控制措施", "a": "A"}, "43": {"c": "Annex A 控制措施", "a": "C"}, "44": {"c": "條款10 改進與矯正措施", "a": "C"}, "45": {"c": "綜合情境判斷", "a": "B"}, "46": {"c": "Annex A 控制措施", "a": "A"}, "47": {"c": "綜合情境判斷", "a": "D"}, "48": {"c": "稽核規劃與方案(19011)", "a": "A"}, "49": {"c": "條款6 風險評鑑與處理", "a": "C"}, "50": {"c": "條款10 改進與矯正措施", "a": "ABDF"}, "51": {"c": "條款8 營運控制", "a": "B"}, "52": {"c": "Annex A 控制措施", "a": "B"}, "53": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "54": {"c": "Annex A 控制措施", "a": "C"}, "55": {"c": "綜合情境判斷", "a": "D"}, "56": {"c": "條款6 風險評鑑與處理", "a": "ABFG"}, "57": {"c": "綜合情境判斷", "a": "A"}, "58": {"c": "不符合報告與分級", "a": "D"}, "59": {"c": "條款6 風險評鑑與處理", "a": "D"}, "60": {"c": "綜合情境判斷", "a": "C"}, "61": {"c": "條款6 風險評鑑與處理", "a": "BCEF"}, "62": {"c": "ISMS基本觀念與名詞", "a": "A"}, "63": {"c": "綜合情境判斷", "a": "A"}, "64": {"c": "綜合情境判斷", "a": "?"}, "65": {"c": "不符合報告與分級", "a": "?"}, "66": {"c": "綜合情境判斷", "a": "?"}, "67": {"c": "稽核規劃與方案(19011)", "a": "?"}, "68": {"c": "Annex A 控制措施", "a": "C"}, "69": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "70": {"c": "條款10 改進與矯正措施", "a": "C"}, "71": {"c": "綜合情境判斷", "a": "AD"}, "72": {"c": "ISMS基本觀念與名詞", "a": "B"}, "73": {"c": "稽核規劃與方案(19011)", "a": "B"}, "74": {"c": "稽核規劃與方案(19011)", "a": "A"}, "75": {"c": "不符合報告與分級", "a": "B"}, "76": {"c": "條款10 改進與矯正措施", "a": "B"}, "77": {"c": "稽核規劃與方案(19011)", "a": "ADFH"}, "78": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "79": {"c": "條款6 風險評鑑與處理", "a": "A"}, "80": {"c": "條款6 風險評鑑與處理", "a": "A"}, "81": {"c": "ISMS基本觀念與名詞", "a": "EFH"}, "82": {"c": "Annex A 控制措施", "a": "?"}, "83": {"c": "不符合報告與分級", "a": "C"}, "84": {"c": "Annex A 控制措施", "a": "B"}, "85": {"c": "不符合報告與分級", "a": "B"}, "86": {"c": "條款10 改進與矯正措施", "a": "B"}, "87": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "88": {"c": "稽核規劃與方案(19011)", "a": "A"}, "89": {"c": "條款8 營運控制", "a": "B"}, "90": {"c": "條款4 組織背景", "a": "BG"}, "91": {"c": "條款10 改進與矯正措施", "a": "C"}, "92": {"c": "稽核規劃與方案(19011)", "a": "BD"}, "93": {"c": "不符合報告與分級", "a": "B"}, "94": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "95": {"c": "稽核規劃與方案(19011)", "a": "B"}, "96": {"c": "條款6 風險評鑑與處理", "a": "A"}, "97": {"c": "ISMS基本觀念與名詞", "a": "C"}, "98": {"c": "條款5 領導與政策", "a": "C"}, "99": {"c": "Annex A 控制措施", "a": "C"}, "100": {"c": "條款6 風險評鑑與處理", "a": "BDEG"}, "101": {"c": "綜合情境判斷", "a": "BC"}, "102": {"c": "Annex A 控制措施", "a": "DGH"}, "103": {"c": "Annex A 控制措施", "a": "B"}, "104": {"c": "Annex A 控制措施", "a": "A"}, "105": {"c": "不符合報告與分級", "a": "ABF"}, "106": {"c": "綜合情境判斷", "a": "B"}, "107": {"c": "稽核規劃與方案(19011)", "a": "?"}, "108": {"c": "不符合報告與分級", "a": "B"}, "109": {"c": "條款6 風險評鑑與處理", "a": "AEH"}, "110": {"c": "條款8 營運控制", "a": "BC"}, "111": {"c": "條款9 內部稽核與管理審查", "a": "EGH"}, "112": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "113": {"c": "條款6 風險評鑑與處理", "a": "B"}, "114": {"c": "條款9 內部稽核與管理審查", "a": "ADF"}, "115": {"c": "條款6 風險評鑑與處理", "a": "B"}, "116": {"c": "綜合情境判斷", "a": "AB"}, "117": {"c": "綜合情境判斷", "a": "A"}, "118": {"c": "條款10 改進與矯正措施", "a": "B"}, "119": {"c": "條款6 風險評鑑與處理", "a": "ACDE"}, "120": {"c": "驗證流程(17021/兩階段/監督)", "a": "CE"}, "121": {"c": "綜合情境判斷", "a": "CF"}, "122": {"c": "Annex A 控制措施", "a": "C"}, "123": {"c": "條款9 內部稽核與管理審查", "a": "?"}, "124": {"c": "Annex A 控制措施", "a": "D"}, "125": {"c": "條款6 風險評鑑與處理", "a": "EGH"}, "126": {"c": "稽核規劃與方案(19011)", "a": "CD"}, "127": {"c": "綜合情境判斷", "a": "AD"}, "128": {"c": "不符合報告與分級", "a": "B"}, "129": {"c": "稽核規劃與方案(19011)", "a": "A"}, "130": {"c": "稽核規劃與方案(19011)", "a": "CE"}, "131": {"c": "條款10 改進與矯正措施", "a": "B"}, "132": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "133": {"c": "條款10 改進與矯正措施", "a": "A"}, "134": {"c": "條款8 營運控制", "a": "A"}, "135": {"c": "條款6 風險評鑑與處理", "a": "C"}, "136": {"c": "綜合情境判斷", "a": "B"}, "137": {"c": "不符合報告與分級", "a": "B"}, "138": {"c": "綜合情境判斷", "a": "?"}, "139": {"c": "條款6 風險評鑑與處理", "a": "B"}, "140": {"c": "稽核規劃與方案(19011)", "a": "?"}, "141": {"c": "條款6 風險評鑑與處理", "a": "BEF"}, "142": {"c": "綜合情境判斷", "a": "ABEF"}, "143": {"c": "稽核規劃與方案(19011)", "a": "F"}, "144": {"c": "稽核規劃與方案(19011)", "a": "ABCDEF"}, "145": {"c": "不符合報告與分級", "a": "ABCF"}, "146": {"c": "稽核規劃與方案(19011)", "a": "B"}, "147": {"c": "條款8 營運控制", "a": "B"}, "148": {"c": "不符合報告與分級", "a": "A"}, "149": {"c": "綜合情境判斷", "a": "B"}, "150": {"c": "不符合報告與分級", "a": "C"}, "151": {"c": "綜合情境判斷", "a": "A"}, "152": {"c": "條款5 領導與政策", "a": "C"}, "153": {"c": "Annex A 控制措施", "a": "BC"}, "154": {"c": "條款6 風險評鑑與處理", "a": "C"}, "155": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "156": {"c": "條款6 風險評鑑與處理", "a": "?"}, "157": {"c": "稽核規劃與方案(19011)", "a": "DE"}, "158": {"c": "稽核規劃與方案(19011)", "a": "C"}, "159": {"c": "Annex A 控制措施", "a": "C"}, "160": {"c": "Annex A 控制措施", "a": "C"}, "161": {"c": "稽核執行(證據/訪談/會議)", "a": "A"}, "162": {"c": "稽核規劃與方案(19011)", "a": "CDE"}, "163": {"c": "條款6 風險評鑑與處理", "a": "CEF"}, "164": {"c": "條款8 營運控制", "a": "B"}, "165": {"c": "條款10 改進與矯正措施", "a": "A"}, "166": {"c": "稽核規劃與方案(19011)", "a": "ACDH"}, "167": {"c": "稽核規劃與方案(19011)", "a": "?"}, "168": {"c": "稽核執行(證據/訪談/會議)", "a": "CD"}, "169": {"c": "條款7 支援(文件/能力/認知)", "a": "ACH"}, "170": {"c": "驗證流程(17021/兩階段/監督)", "a": "C"}, "171": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "172": {"c": "不符合報告與分級", "a": "AD"}, "173": {"c": "條款6 風險評鑑與處理", "a": "BCE"}, "174": {"c": "條款6 風險評鑑與處理", "a": "C"}, "175": {"c": "稽核規劃與方案(19011)", "a": "BF"}, "176": {"c": "綜合情境判斷", "a": "D"}, "177": {"c": "綜合情境判斷", "a": "?"}, "178": {"c": "綜合情境判斷", "a": "?"}, "179": {"c": "綜合情境判斷", "a": "A"}, "180": {"c": "驗證流程(17021/兩階段/監督)", "a": "AD"}, "181": {"c": "條款9 內部稽核與管理審查", "a": "C"}, "182": {"c": "條款10 改進與矯正措施", "a": "C"}, "183": {"c": "綜合情境判斷", "a": "DE"}, "184": {"c": "綜合情境判斷", "a": "C"}, "185": {"c": "稽核規劃與方案(19011)", "a": "A"}, "186": {"c": "綜合情境判斷", "a": "A"}, "187": {"c": "稽核規劃與方案(19011)", "a": "C"}, "188": {"c": "稽核規劃與方案(19011)", "a": "?"}, "189": {"c": "稽核規劃與方案(19011)", "a": "B"}, "190": {"c": "驗證流程(17021/兩階段/監督)", "a": "D"}, "191": {"c": "稽核規劃與方案(19011)", "a": "A"}, "192": {"c": "稽核規劃與方案(19011)", "a": "A"}, "193": {"c": "Annex A 控制措施", "a": "BF"}, "194": {"c": "條款9 內部稽核與管理審查", "a": "C"}, "195": {"c": "驗證流程(17021/兩階段/監督)", "a": "C"}, "196": {"c": "ISMS基本觀念與名詞", "a": "EFG"}, "197": {"c": "綜合情境判斷", "a": "A"}, "198": {"c": "條款6 風險評鑑與處理", "a": "A"}, "199": {"c": "稽核規劃與方案(19011)", "a": "A"}, "200": {"c": "Annex A 控制措施", "a": "B"}, "201": {"c": "稽核規劃與方案(19011)", "a": "A"}, "202": {"c": "不符合報告與分級", "a": "A"}, "203": {"c": "條款10 改進與矯正措施", "a": "A"}, "204": {"c": "綜合情境判斷", "a": "?"}, "205": {"c": "驗證流程(17021/兩階段/監督)", "a": "CF"}, "206": {"c": "綜合情境判斷", "a": "A"}, "207": {"c": "稽核規劃與方案(19011)", "a": "BCF"}, "208": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "209": {"c": "Annex A 控制措施", "a": "C"}, "210": {"c": "稽核規劃與方案(19011)", "a": "B"}, "211": {"c": "綜合情境判斷", "a": "?"}, "212": {"c": "Annex A 控制措施", "a": "BEG"}, "213": {"c": "ISMS基本觀念與名詞", "a": "B"}, "214": {"c": "不符合報告與分級", "a": "ABCE"}, "215": {"c": "稽核規劃與方案(19011)", "a": "A"}, "216": {"c": "條款6 風險評鑑與處理", "a": "B"}, "217": {"c": "稽核規劃與方案(19011)", "a": "B"}, "218": {"c": "稽核規劃與方案(19011)", "a": "BD"}, "219": {"c": "稽核規劃與方案(19011)", "a": "BD"}, "220": {"c": "條款6 風險評鑑與處理", "a": "A"}, "221": {"c": "條款9 內部稽核與管理審查", "a": "B"}, "222": {"c": "條款6 風險評鑑與處理", "a": "CFG"}, "223": {"c": "條款6 風險評鑑與處理", "a": "A"}, "224": {"c": "綜合情境判斷", "a": "C"}, "225": {"c": "稽核執行(證據/訪談/會議)", "a": "?"}, "226": {"c": "ISMS基本觀念與名詞", "a": "CF"}, "227": {"c": "不符合報告與分級", "a": "D"}, "228": {"c": "條款10 改進與矯正措施", "a": "A"}, "229": {"c": "綜合情境判斷", "a": "B"}, "230": {"c": "條款6 風險評鑑與處理", "a": "AEF"}, "231": {"c": "Annex A 控制措施", "a": "B"}, "232": {"c": "條款8 營運控制", "a": "B"}, "233": {"c": "條款5 領導與政策", "a": "B"}, "234": {"c": "稽核規劃與方案(19011)", "a": "C"}, "235": {"c": "稽核規劃與方案(19011)", "a": "A"}, "236": {"c": "條款8 營運控制", "a": "A"}, "237": {"c": "稽核規劃與方案(19011)", "a": "AD"}, "238": {"c": "Annex A 控制措施", "a": "C"}, "239": {"c": "條款6 風險評鑑與處理", "a": "BD"}, "240": {"c": "條款9 內部稽核與管理審查", "a": "C"}, "241": {"c": "稽核規劃與方案(19011)", "a": "A"}, "242": {"c": "條款10 改進與矯正措施", "a": "A"}, "243": {"c": "Annex A 控制措施", "a": "A"}, "244": {"c": "稽核規劃與方案(19011)", "a": "B"}, "245": {"c": "條款6 風險評鑑與處理", "a": "B"}, "246": {"c": "稽核規劃與方案(19011)", "a": "A"}, "247": {"c": "綜合情境判斷", "a": "?"}, "248": {"c": "條款6 風險評鑑與處理", "a": "A"}, "249": {"c": "綜合情境判斷", "a": "C"}, "250": {"c": "條款9 內部稽核與管理審查", "a": "C"}, "251": {"c": "Annex A 控制措施", "a": "B"}, "252": {"c": "條款6 風險評鑑與處理", "a": "BEF"}, "253": {"c": "條款5 領導與政策", "a": "ACEFH"}, "254": {"c": "條款6 風險評鑑與處理", "a": "A"}, "255": {"c": "條款9 內部稽核與管理審查", "a": "ADEF"}, "256": {"c": "綜合情境判斷", "a": "C"}, "257": {"c": "不符合報告與分級", "a": "C"}, "258": {"c": "條款10 改進與矯正措施", "a": "B"}, "259": {"c": "不符合報告與分級", "a": "C"}, "260": {"c": "條款8 營運控制", "a": "B"}, "261": {"c": "不符合報告與分級", "a": "A"}, "262": {"c": "綜合情境判斷", "a": "?"}, "263": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "264": {"c": "條款6 風險評鑑與處理", "a": "A"}, "265": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "266": {"c": "ISMS基本觀念與名詞", "a": "C"}, "267": {"c": "稽核規劃與方案(19011)", "a": "A"}, "268": {"c": "不符合報告與分級", "a": "AB"}, "269": {"c": "綜合情境判斷", "a": "B"}, "270": {"c": "綜合情境判斷", "a": "C"}, "271": {"c": "驗證流程(17021/兩階段/監督)", "a": "DE"}, "272": {"c": "稽核規劃與方案(19011)", "a": "B"}, "273": {"c": "條款8 營運控制", "a": "ACG"}, "274": {"c": "不符合報告與分級", "a": "B"}, "275": {"c": "ISMS基本觀念與名詞", "a": "?"}, "276": {"c": "不符合報告與分級", "a": "A"}, "277": {"c": "不符合報告與分級", "a": "C"}, "278": {"c": "Annex A 控制措施", "a": "A"}, "279": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "280": {"c": "稽核規劃與方案(19011)", "a": "CEF"}, "281": {"c": "Annex A 控制措施", "a": "B"}, "282": {"c": "綜合情境判斷", "a": "?"}, "283": {"c": "條款6 風險評鑑與處理", "a": "BCF"}, "284": {"c": "條款5 領導與政策", "a": "ABE"}, "285": {"c": "Annex A 控制措施", "a": "BE"}, "286": {"c": "綜合情境判斷", "a": "B"}, "287": {"c": "稽核規劃與方案(19011)", "a": "AC"}, "288": {"c": "條款6 風險評鑑與處理", "a": "C"}, "289": {"c": "綜合情境判斷", "a": "?"}, "290": {"c": "條款10 改進與矯正措施", "a": "C"}, "291": {"c": "條款6 風險評鑑與處理", "a": "C"}, "292": {"c": "條款5 領導與政策", "a": "A"}, "293": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "294": {"c": "稽核規劃與方案(19011)", "a": "BD"}, "295": {"c": "條款10 改進與矯正措施", "a": "C"}, "296": {"c": "Annex A 控制措施", "a": "G"}, "297": {"c": "驗證流程(17021/兩階段/監督)", "a": "C"}, "298": {"c": "綜合情境判斷", "a": "?"}, "299": {"c": "條款10 改進與矯正措施", "a": "A"}, "300": {"c": "稽核規劃與方案(19011)", "a": "?"}, "301": {"c": "綜合情境判斷", "a": "DE"}, "302": {"c": "條款9 內部稽核與管理審查", "a": "AD"}, "303": {"c": "條款8 營運控制", "a": "C"}, "304": {"c": "綜合情境判斷", "a": "C"}, "305": {"c": "綜合情境判斷", "a": "A"}, "306": {"c": "稽核規劃與方案(19011)", "a": "B"}, "307": {"c": "條款8 營運控制", "a": "A"}, "308": {"c": "綜合情境判斷", "a": "B"}, "309": {"c": "不符合報告與分級", "a": "?"}, "310": {"c": "驗證流程(17021/兩階段/監督)", "a": "?"}, "311": {"c": "稽核規劃與方案(19011)", "a": "C"}, "312": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "313": {"c": "條款10 改進與矯正措施", "a": "A"}, "314": {"c": "條款5 領導與政策", "a": "A"}, "315": {"c": "稽核規劃與方案(19011)", "a": "BE"}, "316": {"c": "綜合情境判斷", "a": "AB"}, "317": {"c": "綜合情境判斷", "a": "C"}, "318": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "319": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "320": {"c": "Annex A 控制措施", "a": "C"}, "321": {"c": "條款6 風險評鑑與處理", "a": "A"}, "322": {"c": "Annex A 控制措施", "a": "BE"}, "323": {"c": "綜合情境判斷", "a": "D"}, "324": {"c": "稽核員能力與行為", "a": "A"}, "325": {"c": "驗證流程(17021/兩階段/監督)", "a": "AD"}, "326": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "327": {"c": "Annex A 控制措施", "a": "C"}, "328": {"c": "Annex A 控制措施", "a": "BDEF"}, "329": {"c": "條款10 改進與矯正措施", "a": "C"}, "330": {"c": "不符合報告與分級", "a": "C"}, "331": {"c": "不符合報告與分級", "a": "BEFH"}, "332": {"c": "不符合報告與分級", "a": "B"}, "333": {"c": "條款9 內部稽核與管理審查", "a": "DE"}, "334": {"c": "稽核規劃與方案(19011)", "a": "A"}, "335": {"c": "Annex A 控制措施", "a": "C"}, "336": {"c": "稽核規劃與方案(19011)", "a": "C"}, "337": {"c": "綜合情境判斷", "a": "A"}, "338": {"c": "不符合報告與分級", "a": "ACFG"}, "339": {"c": "條款5 領導與政策", "a": "B"}, "340": {"c": "條款6 風險評鑑與處理", "a": "A"}, "341": {"c": "稽核規劃與方案(19011)", "a": "B"}, "342": {"c": "稽核規劃與方案(19011)", "a": "A"}, "343": {"c": "ISMS基本觀念與名詞", "a": "A"}, "344": {"c": "條款5 領導與政策", "a": "A"}, "345": {"c": "稽核規劃與方案(19011)", "a": "CD"}, "346": {"c": "綜合情境判斷", "a": "DE"}, "347": {"c": "稽核規劃與方案(19011)", "a": "A"}, "348": {"c": "Annex A 控制措施", "a": "A"}, "349": {"c": "條款6 風險評鑑與處理", "a": "D"}, "350": {"c": "綜合情境判斷", "a": "C"}, "351": {"c": "稽核規劃與方案(19011)", "a": "CF"}, "352": {"c": "條款5 領導與政策", "a": "A"}, "353": {"c": "條款10 改進與矯正措施", "a": "C"}, "354": {"c": "驗證流程(17021/兩階段/監督)", "a": "C"}, "355": {"c": "不符合報告與分級", "a": "ACEH"}, "356": {"c": "綜合情境判斷", "a": "B"}, "357": {"c": "稽核規劃與方案(19011)", "a": "C"}, "358": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "359": {"c": "稽核規劃與方案(19011)", "a": "?"}, "360": {"c": "不符合報告與分級", "a": "C"}, "361": {"c": "驗證流程(17021/兩階段/監督)", "a": "?"}, "362": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "363": {"c": "綜合情境判斷", "a": "B"}, "364": {"c": "綜合情境判斷", "a": "A"}, "365": {"c": "不符合報告與分級", "a": "C"}, "366": {"c": "稽核員能力與行為", "a": "B"}, "367": {"c": "驗證流程(17021/兩階段/監督)", "a": "A"}, "368": {"c": "稽核規劃與方案(19011)", "a": "?"}, "369": {"c": "條款9 內部稽核與管理審查", "a": "C"}, "370": {"c": "驗證流程(17021/兩階段/監督)", "a": "?"}, "371": {"c": "不符合報告與分級", "a": "C"}, "372": {"c": "條款10 改進與矯正措施", "a": "A"}, "373": {"c": "綜合情境判斷", "a": "CD"}, "374": {"c": "條款9 內部稽核與管理審查", "a": "A"}, "375": {"c": "Annex A 控制措施", "a": "A"}, "376": {"c": "稽核規劃與方案(19011)", "a": "CE"}, "377": {"c": "不符合報告與分級", "a": "A"}, "378": {"c": "不符合報告與分級", "a": "C"}, "379": {"c": "綜合情境判斷", "a": "B"}, "380": {"c": "綜合情境判斷", "a": "A"}, "381": {"c": "綜合情境判斷", "a": "A"}, "382": {"c": "條款10 改進與矯正措施", "a": "A"}, "383": {"c": "稽核規劃與方案(19011)", "a": "DE"}, "384": {"c": "綜合情境判斷", "a": "?"}, "385": {"c": "條款6 風險評鑑與處理", "a": "B"}, "386": {"c": "不符合報告與分級", "a": "ACEG"}, "387": {"c": "條款6 風險評鑑與處理", "a": "C"}, "388": {"c": "條款10 改進與矯正措施", "a": "C"}, "389": {"c": "條款8 營運控制", "a": "A"}, "390": {"c": "條款8 營運控制", "a": "A"}, "391": {"c": "條款10 改進與矯正措施", "a": "B"}, "392": {"c": "條款10 改進與矯正措施", "a": "AEG"}, "393": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "394": {"c": "驗證流程(17021/兩階段/監督)", "a": "B"}, "395": {"c": "綜合情境判斷", "a": "B"}, "396": {"c": "綜合情境判斷", "a": "C"}, "397": {"c": "條款6 風險評鑑與處理", "a": "ACDH"}, "398": {"c": "條款5 領導與政策", "a": "A"}, "399": {"c": "條款9 內部稽核與管理審查", "a": "FG"}, "400": {"c": "稽核規劃與方案(19011)", "a": "A"}, "401": {"c": "ISMS基本觀念與名詞", "a": "A"}, "402": {"c": "條款5 領導與政策", "a": "A"}, "403": {"c": "稽核規劃與方案(19011)", "a": "A"}, "404": {"c": "條款10 改進與矯正措施", "a": "A"}, "405": {"c": "綜合情境判斷", "a": "CE"}, "406": {"c": "不符合報告與分級", "a": "BC"}, "407": {"c": "綜合情境判斷", "a": "AB"}, "408": {"c": "不符合報告與分級", "a": "BFG"}, "409": {"c": "綜合情境判斷", "a": "A"}, "410": {"c": "綜合情境判斷", "a": "AC"}, "411": {"c": "條款5 領導與政策", "a": "ABFH"}, "412": {"c": "綜合情境判斷", "a": "B"}, "413": {"c": "條款10 改進與矯正措施", "a": "C"}, "414": {"c": "Annex A 控制措施", "a": "C"}, "415": {"c": "綜合情境判斷", "a": "CDEG"}, "416": {"c": "綜合情境判斷", "a": "C"}, "417": {"c": "Annex A 控制措施", "a": "B"}, "418": {"c": "條款5 領導與政策", "a": "B"}};
+const CATS = ["Annex A 控制措施", "ISMS基本觀念與名詞", "不符合報告與分級", "條款10 改進與矯正措施", "條款4 組織背景", "條款5 領導與政策", "條款6 風險評鑑與處理", "條款7 支援(文件/能力/認知)", "條款8 營運控制", "條款9 內部稽核與管理審查", "稽核員能力與行為", "稽核執行(證據/訪談/會議)", "稽核規劃與方案(19011)", "綜合情境判斷", "驗證流程(17021/兩階段/監督)"];
+let bank = null;          // {num: {q, opts:{A:..}, explain}}
+let pool = [], idx = 0, correct = 0, wrongThisRound = [];
+let multiSel = new Set();
+const LS = k => 'iso27la_v2_' + k;
+
+// state: done set + wrong book persist
+function loadState(){ return { done: new Set(JSON.parse(localStorage.getItem(LS('done'))||'[]')), wrong: new Set(JSON.parse(localStorage.getItem(LS('wrong'))||'[]')) }; }
+function saveState(s){ localStorage.setItem(LS('done'), JSON.stringify([...s.done])); localStorage.setItem(LS('wrong'), JSON.stringify([...s.wrong])); }
+
+CATS.forEach(c=>{ const o=document.createElement('option'); o.value=c; o.textContent=c; catSel.appendChild(o); });
+
+fetch('questions.json').then(r=>r.ok?r.json():null).then(j=>{ if(j) initBank(j,'自動載入 questions.json'); }).catch(()=>{});
+fileInput.addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return;
+  f.text().then(t=>{ try{ initBank(JSON.parse(t), '已載入：'+f.name); }catch(err){ loadStatus.textContent='JSON 解析失敗：'+err.message; } });
+});
+
+function expandOpts(opts){
+  if(!opts) return opts;
+  const keys = Object.keys(opts).sort((a,b)=>a.charCodeAt(0)-b.charCodeAt(0));
+  if(!keys.length) return opts;
+  let body = '';
+  keys.forEach(k => { body += '\n' + k + '. ' + opts[k]; });
+  const re = /(?:^|\n)[ \t]*([A-Z])[\.\uFF0E]/g;
+  const marks = [];
+  let m;
+  while((m = re.exec(body))){
+    marks.push({ i: m.index, letter: m[1], end: m.index + m[0].length });
+  }
+  function keep(allowGaps){
+    const kept = [];
+    let exp = 'A';
+    for(const mk of marks){
+      if(mk.letter === exp){
+        kept.push(mk);
+        exp = String.fromCharCode(exp.charCodeAt(0)+1);
+      }else if(allowGaps && mk.letter > exp){
+        kept.push(mk);
+        exp = String.fromCharCode(mk.letter.charCodeAt(0)+1);
+      }
+    }
+    return kept;
+  }
+  let kept = keep(false);
+  if(kept.length < 2) kept = keep(true);
+  if(kept.length < 2) return opts;
+  const out = {};
+  kept.forEach((mk, j) => {
+    const end = j+1 < kept.length ? kept[j+1].i : body.length;
+    out[mk.letter] = body.slice(mk.end, end).trim();
+  });
+  return out;
+}
+
+function initBank(j, msg){
+  bank = {};
+  Object.keys(j).forEach(k => {
+    const q = j[k];
+    bank[k] = Object.assign({}, q, { opts: expandOpts(q.opts) });
+  });
+  const n = Object.keys(bank).length;
+  loadStatus.textContent = msg + '，共 ' + n + ' 題。';
+  modePanel.classList.remove('hidden');
+  updatePoolInfo();
+  catSel.onchange = updatePoolInfo; wrongOnly.onchange = updatePoolInfo;
+}
+
+function buildPool(){
+  const s = loadState();
+  let nums = Object.keys(bank).filter(k => META[k] && META[k].a && META[k].a !== '?');
+  const cat = catSel.value;
+  if(cat !== '__all__') nums = nums.filter(k => META[k].c === cat);
+  if(wrongOnly.checked) nums = nums.filter(k => s.wrong.has(k));
+  else nums = nums.filter(k => !s.done.has(k)); // no-repeat within cycle
+  return nums;
+}
+function updatePoolInfo(){
+  const s = loadState();
+  const remain = buildPool().length;
+  poolInfo.textContent = wrongOnly.checked
+    ? '錯題本共 ' + remain + ' 題'
+    : '此範圍剩餘未刷 ' + remain + ' 題（已完成 ' + s.done.size + ' / 全部）。刷完一輪後自動重置該範圍。';
+}
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+function startQuiz(){
+  let nums = buildPool();
+  if(nums.length === 0 && !wrongOnly.checked){
+    // cycle complete for this scope -> reset done for scope
+    const s = loadState();
+    const cat = catSel.value;
+    const scopeNums = Object.keys(bank).filter(k => META[k] && META[k].a && META[k].a !== '?' && (cat==='__all__' || META[k].c===cat));
+    scopeNums.forEach(k => s.done.delete(k));
+    saveState(s);
+    nums = buildPool();
+  }
+  if(nums.length === 0){ poolInfo.textContent='沒有可刷的題目。'; return; }
+  pool = shuffle(nums); idx = 0; correct = 0; wrongThisRound = [];
+  setup.classList.add('hidden'); done.classList.add('hidden'); quiz.classList.remove('hidden');
+  renderQ();
+}
+
+function renderQ(){
+  const num = pool[idx], q = bank[num], m = META[num];
+  qNum.textContent = 'Q' + num + '（' + (idx+1) + '/' + pool.length + '）';
+  qCat.textContent = m.c;
+  score.textContent = '答對 ' + correct + ' / ' + idx;
+  pbar.style.width = (idx / pool.length * 100) + '%';
+  qText.textContent = q.q;
+  opts.innerHTML = ''; multiSel.clear();
+  feedback.classList.add('hidden'); explain.classList.add('hidden');
+  const isMulti = m.a.length > 1;
+  multiSubmit.classList.toggle('hidden', !isMulti);
+  Object.entries(q.opts).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([L, txt])=>{
+    const b = document.createElement('button');
+    b.className = 'opt'; b.dataset.l = L;
+    b.textContent = L + '. ' + txt;
+    b.onclick = () => isMulti ? toggleMulti(b, L) : answer(L);
+    opts.appendChild(b);
+  });
+}
+function toggleMulti(b, L){
+  if(multiSel.has(L)){ multiSel.delete(L); b.classList.remove('sel'); }
+  else { multiSel.add(L); b.classList.add('sel'); }
+}
+function submitMulti(){ answer([...multiSel].sort().join('')); }
+
+function answer(picked){
+  const num = pool[idx], m = META[num], ans = m.a;
+  const s = loadState();
+  const ok = picked === ans;
+  if(ok){ correct++; s.wrong.delete(num); }
+  else { wrongThisRound.push(num); s.wrong.add(num); }
+  if(!wrongOnly.checked) s.done.add(num);
+  saveState(s);
+  [...opts.children].forEach(b=>{
+    b.onclick = null;
+    const L = b.dataset.l;
+    if(ans.includes(L)) b.classList.add('correct');
+    else if(picked.includes(L)) b.classList.add('wrong');
+  });
+  verdict.innerHTML = ok ? '<span class="badge-ok">答對！</span>' : '<span class="badge-bad">答錯。</span>正確答案：' + ans;
+  const q = bank[num];
+  if(q.explain){ explain.textContent = q.explain; explain.classList.remove('hidden'); }
+  multiSubmit.classList.add('hidden');
+  feedback.classList.remove('hidden');
+  score.textContent = '答對 ' + correct + ' / ' + (idx+1);
+}
+function nextQ(){
+  idx++;
+  if(idx >= pool.length) return finishRound();
+  renderQ();
+}
+function quitQuiz(){ finishRound(); }
+function finishRound(){
+  quiz.classList.add('hidden'); done.classList.remove('hidden');
+  finalScore.textContent = '共作答 ' + Math.min(idx+ (feedback.classList.contains('hidden')?0:1), pool.length) + ' 題，答對 ' + correct + ' 題。';
+  finalScore.textContent = '答對 ' + correct + ' 題。';
+  wrongList.textContent = wrongThisRound.length ? '本輪錯題：Q' + wrongThisRound.join('、Q') + '（已加入錯題本）' : '本輪全對，漂亮！';
+}
+function backToSetup(){ done.classList.add('hidden'); setup.classList.remove('hidden'); updatePoolInfo(); }
+function resetProgress(){
+  if(!confirm('確定清除刷題進度與錯題本？')) return;
+  localStorage.removeItem(LS('done')); localStorage.removeItem(LS('wrong'));
+  updatePoolInfo();
+}
+</script>
+</body>
+</html>
