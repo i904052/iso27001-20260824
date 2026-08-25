@@ -14,19 +14,19 @@ button{cursor:pointer;border:none;border-radius:8px;padding:10px 16px;font-size:
 .primary{background:var(--blue);color:#fff;}
 .ghost{background:#e8eef5;color:var(--blue);}
 select,input[type=file]{padding:8px;border-radius:8px;border:1px solid #ccc;width:100%;margin:6px 0;}
-.opt{display:block;width:100%;text-align:left;background:#f0f3f7;margin:6px 0;padding:12px;border-radius:8px;white-space:pre-wrap;line-height:1.5;}
+.opt{display:block;width:100%;text-align:left;background:#f0f3f7;margin:6px 0;padding:12px;border-radius:8px;white-space:pre-line;line-height:1.5;}
 .opt:hover{background:#e2e9f2;}
 .opt.sel{outline:2px solid var(--blue);}
 .opt.correct{background:#e6f4e6;outline:2px solid var(--ok);}
 .opt.wrong{background:#fdecea;outline:2px solid var(--bad);}
-.qtext{white-space:pre-wrap;line-height:1.65;margin-bottom:14px;}
+.qtext{white-space:pre-line;line-height:1.65;margin-bottom:14px;}
 .tag{display:inline-block;background:#e8eef5;color:var(--blue);border-radius:6px;padding:2px 8px;font-size:.78rem;margin-right:6px;}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;}
 .progress{height:8px;background:#dde4ec;border-radius:4px;overflow:hidden;margin:10px 0;}
 .progress>div{height:100%;background:var(--blue);transition:width .3s;}
 .stat{font-size:.85rem;color:#555;}
 .hidden{display:none;}
-.explain{background:#f6f8e8;border-left:4px solid #b7a428;padding:12px;border-radius:6px;margin-top:12px;white-space:pre-wrap;line-height:1.6;font-size:.9rem;}
+.explain{background:#f6f8e8;border-left:4px solid #b7a428;padding:12px;border-radius:6px;margin-top:12px;white-space:pre-line;line-height:1.6;font-size:.9rem;}
 .badge-ok{color:var(--ok);font-weight:bold;}
 .badge-bad{color:var(--bad);font-weight:bold;}
 </style>
@@ -138,11 +138,45 @@ function expandOpts(opts){
   return out;
 }
 
+const GLOSS = [["Shielding Systems Inc","Shielding Systems Inc（屏蔽系統公司）"],["CloudWebvue","CloudWebvue（雲端網景）"],["Cyber ACrypt","Cyber ACrypt（網路艾加密）"],["Cyber Data Grid","Cyber Data Grid（網路資料網）"],["WeCare Clinic","WeCare Clinic（衛康診所）"],["SendPay","SendPay（森德支付）"],["Techmanic","Techmanic（技狂公司）"],["NightCore","NightCore（夜核）"],["Sinvestment","Sinvestment（森投資）"],["Techvology","Techvology（技略）"],["Webvue","Webvue（網景）"],["EsBank","EsBank（埃斯銀行）"],["Rebuildy","Rebuildy（重建力）"],["ACrypt","ACrypt（艾加密）"],["Fintive","Fintive（芬提夫）"],["Lawsy","Lawsy（洛西）"],["Trustingo","Trustingo（信託果）"],["Northstorm","Northstorm（北颶）"],["UpNefs","UpNefs（上奈夫斯）"],["UpNet","UpNet（上網）"],["Clastus","Clastus（克拉斯圖斯）"],["CloudFort","CloudFort（雲堡）"],["G-Console","G-Console（G 主控台）"],["WeCare","WeCare（衛康）"],["Cobt","Cobt（科伯特）"],["Branding","Branding（品牌公司）"],["Knight","Knight（奈特）"]];
+function annotateEn(s){
+  if(!s) return s;
+  GLOSS.forEach(([en, zh]) => { if(s.indexOf(zh) < 0) s = s.split(en).join(zh); });
+  return s;
+}
+
+function reflow(text){
+  if(!text) return text;
+  const CJK = /[\u4e00-\u9fff]/;
+  const speaker = /^(您|SM|SH|IT經理|問題)[：:]/;
+  const lines = text.split(/\n/).map(s=>s.trim()).filter(Boolean);
+  if(!lines.length) return '';
+  const out = [lines[0]];
+  function joinTwo(a,b){
+    const aC = CJK.test(a.slice(-1)), bC = CJK.test(b[0]);
+    if(aC || bC){
+      if(/[A-Za-z0-9]$/.test(a) && bC) return a + ' ' + b;
+      return a + b;
+    }
+    if('%)]）」』、，;；'.includes(a.slice(-1)) || '([{（「『'.includes(b[0])) return a + b;
+    if(/\w$/.test(a) && /^\w/.test(b)) return a + ' ' + b;
+    return a + b;
+  }
+  for(let i=1;i<lines.length;i++){
+    const prev = out[out.length-1], line = lines[i];
+    if(speaker.test(line) || /[。！？!?]$/.test(prev) || /[：:]$/.test(prev)) out.push(line);
+    else out[out.length-1] = joinTwo(prev, line);
+  }
+  return out.join('\n');
+}
+
 function initBank(j, msg){
   bank = {};
   Object.keys(j).forEach(k => {
     const q = j[k];
-    bank[k] = Object.assign({}, q, { opts: expandOpts(q.opts) });
+    const opts = expandOpts(q.opts) || {};
+    Object.keys(opts).forEach(L => { opts[L] = reflow(opts[L]); });
+    bank[k] = Object.assign({}, q, { q: reflow(q.q), opts, explain: reflow(q.explain) });
   });
   const n = Object.keys(bank).length;
   loadStatus.textContent = msg + '，共 ' + n + ' 題。';
@@ -192,7 +226,7 @@ function renderQ(){
   qCat.textContent = m.c;
   score.textContent = '答對 ' + correct + ' / ' + idx;
   pbar.style.width = (idx / pool.length * 100) + '%';
-  qText.textContent = q.q;
+  qText.textContent = annotateEn(q.q);
   opts.innerHTML = ''; multiSel.clear();
   feedback.classList.add('hidden'); explain.classList.add('hidden');
   const isMulti = m.a.length > 1;
@@ -200,7 +234,7 @@ function renderQ(){
   Object.entries(q.opts).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([L, txt])=>{
     const b = document.createElement('button');
     b.className = 'opt'; b.dataset.l = L;
-    b.textContent = L + '. ' + txt;
+    b.textContent = L + '. ' + annotateEn(txt);
     b.onclick = () => isMulti ? toggleMulti(b, L) : answer(L);
     opts.appendChild(b);
   });
@@ -227,7 +261,7 @@ function answer(picked){
   });
   verdict.innerHTML = ok ? '<span class="badge-ok">答對！</span>' : '<span class="badge-bad">答錯。</span>正確答案：' + ans;
   const q = bank[num];
-  if(q.explain){ explain.textContent = q.explain; explain.classList.remove('hidden'); }
+  if(q.explain){ explain.textContent = annotateEn(q.explain); explain.classList.remove('hidden'); }
   multiSubmit.classList.add('hidden');
   feedback.classList.remove('hidden');
   score.textContent = '答對 ' + correct + ' / ' + (idx+1);

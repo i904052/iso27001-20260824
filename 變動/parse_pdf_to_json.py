@@ -10,6 +10,39 @@ import re, sys, json
 
 MARKER = re.compile(r"([A-Z])[\.\uFF0E]")
 ANSWER = re.compile(r"\nAnswer:[ \t]*((?:[A-Z](?:[,\s]*[A-Z])*)+)")
+CJK = r"\u4e00-\u9fff"
+SPEAKER = re.compile(r"^(您|SM|SH|IT經理|問題)[：:]")
+END_PUNCT = re.compile(r"[。！？!?]$")
+COLON = re.compile(r"[：:]$")
+
+
+def _join_two(a, b):
+    if re.search(rf"[{CJK}]$", a) or re.search(rf"^[{CJK}]", b):
+        if re.search(r"[A-Za-z0-9]$", a) and re.search(rf"^[{CJK}]", b):
+            return a + " " + b
+        return a + b
+    if a[-1] in "%)]）」』、，;；" or b[0] in "([{（「『":
+        return a + b
+    if a[-1].isalnum() and b[0].isalnum():
+        return a + " " + b
+    return a + b
+
+
+def reflow(text):
+    """Join PDF line-wraps; keep dialogue / list breaks."""
+    if not text:
+        return text
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    out = [lines[0]]
+    for line in lines[1:]:
+        prev = out[-1]
+        if SPEAKER.match(line) or END_PUNCT.search(prev) or COLON.search(prev):
+            out.append(line)
+        else:
+            out[-1] = _join_two(prev, line)
+    return "\n".join(out)
 
 
 def _candidates(body):
@@ -93,7 +126,11 @@ def main(pdf_path):
         q_text, opts = split_opts(body)
         if not opts:
             continue
-        bank[num] = {"q": q_text, "opts": opts, "explain": explain}
+        bank[num] = {
+            "q": reflow(q_text),
+            "opts": {k: reflow(v) for k, v in opts.items()},
+            "explain": reflow(explain),
+        }
 
     out = "questions.json"
     with open(out, "w", encoding="utf-8") as f:
